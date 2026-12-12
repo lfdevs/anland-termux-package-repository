@@ -1,0 +1,21 @@
+# Termux packages added or adapted by the dev/gnome-anland source tree.
+# Keep dependency providers before their consumers; build-package.sh processes
+# the list in order and all generated runtime packages share the Mutter release.
+libical
+spidermonkey
+evolution-data-server
+gnome-autoar
+gjs
+mutter
+gnome-session
+gnome-console
+gnome-settings-daemon
+gnome-shell
+gnome-control-center
+localsearch
+nautilus
+ptyxis
+gnome-browser-connector
+extension-manager
+gnome-tweaks
+gnome

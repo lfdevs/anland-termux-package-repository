@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "repository": "lfdevs/anland-termux-package-repository",
+  "pages_branch": "pages",
+  "apt_base_url": "https://anland-repo.lfdevs.com",
+  "release_manifest_asset": "release-manifest.json",
+  "targets": {
+    "termux/stable": {
+      "distribution": "termux",
+      "suite": "stable",
+      "component": "anland-termux",
+      "architecture": "aarch64",
+      "build_kind": "termux",
+      "source_repository": "https://github.com/lfdevs/termux-packages.git",
+      "recommended_refs": {
+        "anland": "dev/anland",
+        "mutter": "dev/gnome-anland",
+        "xwayland": "dev/xwayland/kgsl-dmabuf-fallback",
+        "kwin": "dev/kwin-anland",
+        "weston": "dev/weston/anland-5.13"
+      },
+      "packages": {
+        "anland": {
+          "build_package": "anland",
+          "release_package": "anland"
+        },
+        "mutter": {
+          "build_package": "mutter",
+          "release_package": "mutter"
+        },
+        "xwayland": {
+          "build_package": "xwayland",
+          "release_package": "xwayland"
+        },
+        "kwin": {
+          "build_package": "kwin",
+          "release_package": "kwin"
+        },
+        "weston": {
+          "build_package": "weston",
+          "release_package": "weston"
+        }
+      },
+      "repository_backend": "apt"
+    },
+    "debian/trixie": {
+      "distribution": "debian",
+      "suite": "trixie",
+      "component": "anland-termux",
+      "architecture": "arm64",
+      "build_kind": "debian",
+      "container_image": "debian:trixie",
+      "source_repository_template": "https://github.com/lfdevs/{package}.git",
+      "packages": {
+        "xwayland": {
+          "release_package": "xwayland"
+        },
+        "kwin": {
+          "release_package": "kwin"
+        },
+        "weston": {
+          "release_package": "weston"
+        },
+        "mutter": {
+          "release_package": "mutter"
+        }
+      },
+      "repository_backend": "apt"
+    },
+    "ubuntu/resolute-updates": {
+      "distribution": "ubuntu",
+      "suite": "resolute-updates",
+      "component": "anland-termux",
+      "architecture": "arm64",
+      "build_kind": "debian",
+      "container_image": "ubuntu:resolute",
+      "source_repository_template": "https://github.com/lfdevs/{package}.git",
+      "packages": {
+        "xwayland": {
+          "release_package": "xwayland"
+        },
+        "kwin": {
+          "release_package": "kwin"
+        },
+        "weston": {
+          "release_package": "weston"
+        },
+        "mutter": {
+          "release_package": "mutter"
+        }
+      },
+      "repository_backend": "apt"
+    }
+  }
+}
