@@ -55,7 +55,7 @@
           "release_package": "xwayland"
         },
         "kwin": {
-          "release_package": "kwin"
+          "release_package": "kwin-wayland"
         },
         "weston": {
           "release_package": "weston"
@@ -79,7 +79,7 @@
           "release_package": "xwayland"
         },
         "kwin": {
-          "release_package": "kwin"
+          "release_package": "kwin-wayland"
         },
         "weston": {
           "release_package": "weston"
