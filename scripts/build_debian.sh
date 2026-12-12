@@ -51,6 +51,7 @@ docker run --rm --platform linux/arm64 --privileged \
         export PATH="/usr/lib/ccache:$PATH"
         git config --global user.email "actions@github.com"
         git config --global user.name "GitHub Actions"
+        git config --global --add safe.directory /workspace/source
         origtargz
         dpkg-parsechangelog -SVersion > /workspace/source-version.txt
 
