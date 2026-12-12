@@ -1,0 +1,29 @@
+name: Publish Anland APT repositories
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anland-apt-repository-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Rebuild signed indexes and update Cloudflare Pages
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository tooling
+        uses: actions/checkout@v7
+
+      - name: Rebuild indexes, sign metadata, and push Pages branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APT_SIGNING_PRIVATE_KEY: ${{ secrets.APT_SIGNING_PRIVATE_KEY }}
+          APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+        run: python3 scripts/publish_apt.py --config config/targets.json --repository-root .

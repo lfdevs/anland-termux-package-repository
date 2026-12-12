@@ -163,3 +163,11 @@ jobs:
           python3 scripts/publish_release.py
           --config "$CONFIG"
           --input-directory "$INPUT_DIRECTORY"
+
+  publish_apt:
+    name: Rebuild and publish APT repositories
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-apt.yml
+    secrets: inherit
