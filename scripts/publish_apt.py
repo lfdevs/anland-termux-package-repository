@@ -262,50 +262,67 @@ def sha256_file(path: Path) -> str:
 
 def write_indexes(site: Path, config: dict[str, Any], packages: dict[tuple[str, str, str, str, str], dict[str, Any]]) -> None:
     redirects: dict[str, str] = {}
-    all_targets = config["targets"]
-    for target_key, target in sorted(all_targets.items()):
-        if target.get("repository_backend") != "apt":
-            continue
-        distribution = target["distribution"]
-        suite = target["suite"]
-        component = target["component"]
-        architecture = target["architecture"]
-        index_relative = Path(
-            "dists", suite, component, f"binary-{architecture}"
-        )
-        index_dir = site / distribution / index_relative
-        index_dir.mkdir(parents=True, exist_ok=True)
-        index_items = [
-            package for key, package in packages.items()
-            if key[:3] == (distribution, suite, component)
-        ]
-        index_items.sort(key=lambda item: (item["package"], item["architecture"], item["version"]))
-        stanzas: list[bytes] = []
-        for package in index_items:
-            pool_relative = Path("pool", package["tag"], package["filename"])
-            apt_filename = pool_relative.as_posix()
-            control = dict(package["control"])
-            control["Filename"] = apt_filename
-            control["Size"] = str(package["size"])
-            control["SHA256"] = package["sha256"]
-            stanzas.append(format_control(control).rstrip(b"\n") + b"\n")
+    suite_targets: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for target in config["targets"].values():
+        if target.get("repository_backend") == "apt":
+            key = (target["distribution"], target["suite"])
+            suite_targets.setdefault(key, []).append(target)
 
-            redirect_source = f"/{distribution}/{apt_filename}"
-            redirect_url = package["asset_url"]
-            if any(character.isspace() for character in redirect_source + redirect_url):
-                raise ValueError(f"redirect path or URL contains whitespace: {redirect_source}")
-            existing = redirects.get(redirect_source)
-            if existing is not None and existing != redirect_url:
-                raise ValueError(f"conflicting redirect mappings for {redirect_source}")
-            redirects[redirect_source] = redirect_url
+    for (distribution, suite), targets in sorted(suite_targets.items()):
+        suite_root = site / distribution / "dists" / suite
+        indexed_files: list[Path] = []
+        seen_indexes: set[tuple[str, str]] = set()
+        components: set[str] = set()
+        architectures: set[str] = set()
 
-        packages_data = b"\n\n".join(stanzas)
-        packages_path = index_dir / "Packages"
-        packages_path.write_bytes(packages_data)
-        compressed_path = index_dir / "Packages.gz"
-        with compressed_path.open("wb") as compressed_file:
-            with gzip.GzipFile(fileobj=compressed_file, mode="wb", mtime=0) as archive:
-                archive.write(packages_data)
+        for target in sorted(targets, key=lambda item: (item["component"], item["architecture"])):
+            component = target["component"]
+            architecture = target["architecture"]
+            index_key = (component, architecture)
+            if index_key in seen_indexes:
+                raise ValueError(
+                    f"duplicate APT index target for {distribution}/{suite}: "
+                    f"{component}/binary-{architecture}"
+                )
+            seen_indexes.add(index_key)
+            components.add(component)
+            architectures.add(architecture)
+
+            index_dir = suite_root / component / f"binary-{architecture}"
+            index_dir.mkdir(parents=True, exist_ok=True)
+            index_items = [
+                package for key, package in packages.items()
+                if key[:3] == (distribution, suite, component)
+                and key[4] in {architecture, "all"}
+            ]
+            index_items.sort(key=lambda item: (item["package"], item["architecture"], item["version"]))
+            stanzas: list[bytes] = []
+            for package in index_items:
+                pool_relative = Path("pool", package["tag"], package["filename"])
+                apt_filename = pool_relative.as_posix()
+                control = dict(package["control"])
+                control["Filename"] = apt_filename
+                control["Size"] = str(package["size"])
+                control["SHA256"] = package["sha256"]
+                stanzas.append(format_control(control).rstrip(b"\n") + b"\n")
+
+                redirect_source = f"/{distribution}/{apt_filename}"
+                redirect_url = package["asset_url"]
+                if any(character.isspace() for character in redirect_source + redirect_url):
+                    raise ValueError(f"redirect path or URL contains whitespace: {redirect_source}")
+                existing = redirects.get(redirect_source)
+                if existing is not None and existing != redirect_url:
+                    raise ValueError(f"conflicting redirect mappings for {redirect_source}")
+                redirects[redirect_source] = redirect_url
+
+            packages_data = b"\n\n".join(stanzas)
+            packages_path = index_dir / "Packages"
+            packages_path.write_bytes(packages_data)
+            compressed_path = index_dir / "Packages.gz"
+            with compressed_path.open("wb") as compressed_file:
+                with gzip.GzipFile(fileobj=compressed_file, mode="wb", mtime=0) as archive:
+                    archive.write(packages_data)
+            indexed_files.extend((packages_path, compressed_path))
 
         release_fields = [
             "Origin: Anland",
@@ -313,16 +330,16 @@ def write_indexes(site: Path, config: dict[str, Any], packages: dict[tuple[str, 
             f"Suite: {suite}",
             f"Codename: {suite}",
             "Date: " + format_datetime(datetime.now(timezone.utc), usegmt=True),
-            f"Architectures: {architecture}",
-            f"Components: {component}",
+            "Architectures: " + " ".join(sorted(architectures)),
+            "Components: " + " ".join(sorted(components)),
             "SHA256:",
         ]
-        for indexed_file in (packages_path, compressed_path):
-            relative_path = indexed_file.relative_to(site / distribution).as_posix()
+        for indexed_file in sorted(indexed_files):
+            relative_path = indexed_file.relative_to(suite_root).as_posix()
             release_fields.append(
                 f" {sha256_file(indexed_file)} {indexed_file.stat().st_size} {relative_path}"
             )
-        release_path = index_dir / "Release"
+        release_path = suite_root / "Release"
         release_path.write_text("\n".join(release_fields) + "\n", encoding="utf-8")
 
     if len(redirects) > REDIRECT_LIMIT:
@@ -389,7 +406,7 @@ def signing_identity(private_key: str, passphrase: str, site: Path) -> str:
         public_key_path.write_bytes(public_key)
         public_key_path.chmod(0o644)
 
-        for release_file in sorted(site.glob("*/dists/*/*/binary-*/Release")):
+        for release_file in sorted(site.glob("*/dists/*/Release")):
             input_passphrase = (passphrase + "\n").encode("utf-8")
             clearsign = subprocess.run(
                 [
