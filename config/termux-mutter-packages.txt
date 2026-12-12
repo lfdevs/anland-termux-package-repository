@@ -2,7 +2,6 @@
 # Keep dependency providers before their consumers; build-package.sh processes
 # the list in order and all generated runtime packages share the Mutter release.
 libical
-spidermonkey
 evolution-data-server
 gnome-autoar
 gjs
