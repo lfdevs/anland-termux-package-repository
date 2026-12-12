@@ -40,7 +40,8 @@ concurrency:
 jobs:
   build:
     name: Build ${{ inputs.package }} for ${{ inputs.distribution }}/${{ inputs.suite }}
-    runs-on: ubuntu-26.04-arm
+    # Termux's builder image is x86_64; it cross-builds the requested AArch64 package.
+    runs-on: ${{ inputs.distribution == 'termux' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     steps:
       - name: Check out repository tooling
         uses: actions/checkout@v7
