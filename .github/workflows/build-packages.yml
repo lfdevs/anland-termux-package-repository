@@ -1,0 +1,165 @@
+name: Build Anland packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      distribution:
+        description: Package target distribution
+        required: true
+        type: choice
+        options:
+          - termux
+          - debian
+          - ubuntu
+      suite:
+        description: Distribution suite configured in config/targets.json
+        required: true
+        type: string
+      package:
+        description: Package to build
+        required: true
+        type: choice
+        options:
+          - anland
+          - mutter
+          - xwayland
+          - kwin
+          - weston
+      ref:
+        description: Git branch, tag, or commit used for the selected source/recipe repository
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-build-${{ inputs.distribution }}-${{ inputs.suite }}-${{ inputs.package }}-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ inputs.package }} for ${{ inputs.distribution }}/${{ inputs.suite }}
+    runs-on: ubuntu-26.04-arm
+    steps:
+      - name: Check out repository tooling
+        uses: actions/checkout@v7
+
+      - name: Cache Termux package build data
+        if: inputs.distribution == 'termux'
+        uses: actions/cache@v5
+        with:
+          path: ~/.termux-build
+          key: termux-${{ inputs.package }}-aarch64-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            termux-${{ inputs.package }}-aarch64-${{ runner.os }}-
+
+      - name: Cache Debian compiler output
+        if: inputs.distribution != 'termux'
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/debian-build/ccache
+          key: ccache-${{ inputs.distribution }}-${{ inputs.package }}-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ccache-${{ inputs.distribution }}-${{ inputs.package }}-arm64-
+
+      - name: Resolve target
+        id: target
+        env:
+          DISTRIBUTION: ${{ inputs.distribution }}
+          PACKAGE: ${{ inputs.package }}
+          SUITE: ${{ inputs.suite }}
+          REF: ${{ inputs.ref }}
+        run: >-
+          python3 scripts/resolve_target.py
+          --distribution "$DISTRIBUTION"
+          --suite "$SUITE"
+          --package "$PACKAGE"
+          --ref "$REF"
+
+      - name: Build Termux package
+        if: steps.target.outputs.build_kind == 'termux'
+        env:
+          PACKAGE: ${{ inputs.package }}
+          REF: ${{ inputs.ref }}
+          BUILD_PACKAGE: ${{ steps.target.outputs.build_package }}
+          SOURCE_REPOSITORY: ${{ steps.target.outputs.source_repository }}
+          OUTPUT_DIRECTORY: ${{ runner.temp }}/release-input
+          WORK_DIRECTORY: ${{ runner.temp }}/termux-build
+        run: >-
+          scripts/build_termux.sh "$PACKAGE" "$REF" "$BUILD_PACKAGE"
+          "$SOURCE_REPOSITORY" "$OUTPUT_DIRECTORY" "$WORK_DIRECTORY"
+
+      - name: Build Debian package
+        if: steps.target.outputs.build_kind == 'debian'
+        env:
+          DISTRIBUTION: ${{ inputs.distribution }}
+          PACKAGE: ${{ inputs.package }}
+          REF: ${{ inputs.ref }}
+          SOURCE_REPOSITORY: ${{ steps.target.outputs.source_repository }}
+          CONTAINER_IMAGE: ${{ steps.target.outputs.container_image }}
+          OUTPUT_DIRECTORY: ${{ runner.temp }}/release-input
+          WORK_DIRECTORY: ${{ runner.temp }}/debian-build
+        run: >-
+          scripts/build_debian.sh "$DISTRIBUTION" "$PACKAGE" "$REF"
+          "$SOURCE_REPOSITORY" "$CONTAINER_IMAGE" "$OUTPUT_DIRECTORY"
+          "$WORK_DIRECTORY"
+
+      - name: Prepare package release
+        env:
+          CONFIG: config/targets.json
+          DISTRIBUTION: ${{ steps.target.outputs.distribution }}
+          SUITE: ${{ steps.target.outputs.suite }}
+          COMPONENT: ${{ steps.target.outputs.component }}
+          ARCHITECTURE: ${{ steps.target.outputs.architecture }}
+          PACKAGE: ${{ inputs.package }}
+          RELEASE_PACKAGE: ${{ steps.target.outputs.release_package }}
+          REF: ${{ inputs.ref }}
+          OUTPUT_DIRECTORY: ${{ runner.temp }}/release-input
+        run: >-
+          python3 scripts/prepare_release.py
+          --config "$CONFIG"
+          --distribution "$DISTRIBUTION"
+          --suite "$SUITE"
+          --component "$COMPONENT"
+          --architecture "$ARCHITECTURE"
+          --package "$PACKAGE"
+          --release-package "$RELEASE_PACKAGE"
+          --ref "$REF"
+          --input-directory "$OUTPUT_DIRECTORY"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.distribution }}-${{ inputs.suite }}-${{ inputs.package }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/release-input
+          if-no-files-found: error
+          retention-days: 90
+
+  release:
+    name: Create versioned GitHub Release
+    needs: build
+    runs-on: ubuntu-26.04-arm
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository tooling
+        uses: actions/checkout@v7
+
+      - name: Download package artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.distribution }}-${{ inputs.suite }}-${{ inputs.package }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/release-input
+
+      - name: Create or verify GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          INPUT_DIRECTORY: ${{ runner.temp }}/release-input
+          CONFIG: config/targets.json
+        run: >-
+          python3 scripts/publish_release.py
+          --config "$CONFIG"
+          --input-directory "$INPUT_DIRECTORY"
