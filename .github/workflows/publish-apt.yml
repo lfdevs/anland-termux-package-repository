@@ -3,6 +3,15 @@ name: Publish Anland APT repositories
 on:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      APT_SIGNING_PRIVATE_KEY:
+        required: true
+      APT_SIGNING_PASSPHRASE:
+        required: false
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
 
 permissions:
   contents: read
@@ -15,15 +24,27 @@ jobs:
   publish:
     name: Rebuild signed indexes and update Cloudflare Pages
     runs-on: ubuntu-26.04
-    permissions:
-      contents: write
     steps:
       - name: Check out repository tooling
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: Rebuild indexes, sign metadata, and push Pages branch
+      - name: Generate signed APT site
         env:
           GH_TOKEN: ${{ github.token }}
           APT_SIGNING_PRIVATE_KEY: ${{ secrets.APT_SIGNING_PRIVATE_KEY }}
           APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
-        run: python3 scripts/publish_apt.py --config config/targets.json --repository-root .
+          OUTPUT_DIRECTORY: ${{ runner.temp }}/anland-pages/site
+        run: >-
+          python3 scripts/publish_apt.py --config config/targets.json
+          --output-directory "$OUTPUT_DIRECTORY"
+
+      - name: Deploy APT site to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Run outside the checkout so Wrangler defaults to Pages production.
+          workingDirectory: ${{ runner.temp }}/anland-pages
+          command: pages deploy site --project-name=anland-termux-package-repository

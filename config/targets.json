@@ -1,7 +1,6 @@
 {
   "schema_version": 1,
   "repository": "lfdevs/anland-termux-package-repository",
-  "pages_branch": "web",
   "apt_base_url": "https://anland-repo.lfdevs.com",
   "release_manifest_asset": "release-manifest.json",
   "targets": {

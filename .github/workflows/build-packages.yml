@@ -168,7 +168,9 @@ jobs:
   publish_apt:
     name: Rebuild and publish APT repositories
     needs: release
-    permissions:
-      contents: write
     uses: ./.github/workflows/publish-apt.yml
-    secrets: inherit
+    secrets:
+      APT_SIGNING_PRIVATE_KEY: ${{ secrets.APT_SIGNING_PRIVATE_KEY }}
+      APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

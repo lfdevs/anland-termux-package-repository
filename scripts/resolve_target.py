@@ -56,7 +56,6 @@ def main() -> int:
         "build_package": package_config.get("build_package", args.package),
         "ref": args.ref,
         "repository": config["repository"],
-        "pages_branch": config["pages_branch"],
         "apt_base_url": config["apt_base_url"],
         "release_manifest_asset": config["release_manifest_asset"],
     }

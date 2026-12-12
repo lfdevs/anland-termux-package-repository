@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild signed APT indexes from Releases and atomically update Pages branch."""
+"""Generate a static site with signed APT indexes from GitHub Releases."""
 
 from __future__ import annotations
 
@@ -8,11 +8,9 @@ import gzip
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from pathlib import Path
@@ -23,7 +21,6 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 API_BASE = "https://api.github.com"
 REDIRECT_LIMIT = 2000
-PUSH_ATTEMPTS = 5
 
 
 class SafeGitHubRedirectHandler(HTTPRedirectHandler):
@@ -425,77 +422,10 @@ def signing_identity(private_key: str, passphrase: str, site: Path) -> str:
     return fingerprint
 
 
-def git(repository: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        ["git", "-C", str(repository), *arguments], text=True, capture_output=True, check=False
-    )
-    if check and result.returncode:
-        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "git command failed")
-    return result
-
-
-def clear_worktree(worktree: Path) -> None:
-    for child in worktree.iterdir():
-        if child.name == ".git":
-            continue
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child)
-        else:
-            child.unlink()
-
-
-def publish_pages(repository_root: Path, site: Path, branch: str) -> bool:
-    remote_branch = git(
-        repository_root, "ls-remote", "--heads", "origin", f"refs/heads/{branch}", check=False
-    )
-    if remote_branch.returncode:
-        raise RuntimeError(remote_branch.stderr.strip() or "cannot query Pages branch")
-    branch_exists = bool(remote_branch.stdout.strip())
-    worktree = Path(tempfile.mkdtemp(prefix="anland-pages-worktree-"))
-    worktree.rmdir()
-    try:
-        if branch_exists:
-            git(repository_root, "fetch", "--no-tags", "origin", f"refs/heads/{branch}")
-            git(repository_root, "worktree", "add", "--detach", str(worktree), "FETCH_HEAD")
-        else:
-            base_commit = git(repository_root, "rev-parse", "HEAD").stdout.strip()
-            git(repository_root, "worktree", "add", "--detach", str(worktree), base_commit)
-            git(worktree, "switch", "--orphan", f"pages-publish-{os.getpid()}-{time.time_ns()}")
-        clear_worktree(worktree)
-        for child in site.iterdir():
-            destination = worktree / child.name
-            if child.is_dir():
-                shutil.copytree(child, destination)
-            else:
-                shutil.copy2(child, destination)
-        git(worktree, "add", "--all")
-        changed = git(worktree, "status", "--porcelain").stdout.strip()
-        if not changed:
-            print("Pages branch already contains the generated repository state")
-            return True
-        git(
-            worktree,
-            "-c", "user.name=github-actions[bot]",
-            "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-            "commit", "-m", "apt: refresh signed repository indexes",
-            "-m", "Regenerate package indexes and redirects from published releases.",
-        )
-        pushed = git(
-            worktree, "push", "origin", f"HEAD:refs/heads/{branch}", check=False
-        )
-        if pushed.returncode == 0:
-            return True
-        print(pushed.stderr.strip() or "Pages branch push was rejected")
-        return False
-    finally:
-        git(repository_root, "worktree", "remove", "--force", str(worktree), check=False)
-        shutil.rmtree(worktree, ignore_errors=True)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--repository-root", type=Path, default=Path("."))
+    parser.add_argument("--output-directory", type=Path, required=True)
     args = parser.parse_args()
 
     config = json.loads(args.config.read_text(encoding="utf-8"))
@@ -510,25 +440,17 @@ def main() -> int:
     if not private_key.strip():
         raise ValueError("APT_SIGNING_PRIVATE_KEY repository secret is empty")
 
-    repository_root = args.repository_root.resolve()
-    if not (repository_root / ".git").exists():
-        raise ValueError("repository checkout is missing; cannot publish the Pages branch")
-    for attempt in range(1, PUSH_ATTEMPTS + 1):
-        with tempfile.TemporaryDirectory(prefix="anland-apt-site-") as temporary:
-            site = Path(temporary) / "site"
-            site.mkdir()
-            releases = list_releases(repository, token)
-            packages = record_release_packages(releases, token, config)
-            write_indexes(site, config, packages)
-            fingerprint = signing_identity(private_key, passphrase, site)
-            print(f"Generated signed APT indexes with key {fingerprint}")
-            if publish_pages(repository_root, site, config["pages_branch"]):
-                return 0
-            if attempt == PUSH_ATTEMPTS:
-                raise RuntimeError("Pages branch push was rejected after all retries")
-            print(f"Pages push failed; rebuilding from current Releases ({attempt}/{PUSH_ATTEMPTS})")
-            time.sleep(min(attempt, 5))
-    return 1
+    site = args.output_directory
+    site.mkdir(parents=True, exist_ok=True)
+    if any(site.iterdir()):
+        raise ValueError(f"APT output directory must be empty: {site}")
+
+    releases = list_releases(repository, token)
+    packages = record_release_packages(releases, token, config)
+    write_indexes(site, config, packages)
+    fingerprint = signing_identity(private_key, passphrase, site)
+    print(f"Generated signed APT indexes in {site} with key {fingerprint}")
+    return 0
 
 
 if __name__ == "__main__":
