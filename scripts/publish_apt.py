@@ -8,6 +8,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -260,6 +261,17 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def apt_pool_filename(tag: str, filename: str) -> str:
+    path = f"pool/{tag}/{filename}"
+    if re.fullmatch(r"[A-Za-z0-9/._-]+", path):
+        return path
+
+    # Avoid escapes such as APT's %2b that Pages may not match in _redirects.
+    # Hash the full path so each Release asset keeps its own redirect target.
+    path_id = hashlib.sha256(path.encode("utf-8")).hexdigest()
+    return f"pool/by-path/{path_id}.deb"
+
+
 def write_indexes(site: Path, config: dict[str, Any], packages: dict[tuple[str, str, str, str, str], dict[str, Any]]) -> None:
     redirects: dict[str, str] = {}
     suite_targets: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -298,8 +310,7 @@ def write_indexes(site: Path, config: dict[str, Any], packages: dict[tuple[str, 
             index_items.sort(key=lambda item: (item["package"], item["architecture"], item["version"]))
             stanzas: list[bytes] = []
             for package in index_items:
-                pool_relative = Path("pool", package["tag"], package["filename"])
-                apt_filename = pool_relative.as_posix()
+                apt_filename = apt_pool_filename(package["tag"], package["filename"])
                 control = dict(package["control"])
                 control["Filename"] = apt_filename
                 control["Size"] = str(package["size"])
