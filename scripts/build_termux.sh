@@ -59,6 +59,7 @@ export TERMUX_DOCKER_RUN_EXTRA_ARGS="--volume $output_directory:/home/builder/pa
 
 cd "$termux_repository"
 ./scripts/run-docker.sh ./build-package.sh \
+    -I \
     -a aarch64 \
     -o /home/builder/package-output \
     "${build_targets[@]}"
