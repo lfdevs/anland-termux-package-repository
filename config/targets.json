@@ -12,17 +12,12 @@
       "build_kind": "termux",
       "source_repository": "https://github.com/lfdevs/termux-packages.git",
       "recommended_refs": {
-        "anland": "dev/anland",
         "mutter": "dev/gnome-anland",
         "xwayland": "dev/xwayland/kgsl-dmabuf-fallback",
         "kwin": "dev/kwin-anland",
         "weston": "dev/weston/anland-5.13"
       },
       "packages": {
-        "anland": {
-          "build_package": "anland",
-          "release_package": "anland"
-        },
         "mutter": {
           "build_package": "mutter",
           "release_package": "mutter"

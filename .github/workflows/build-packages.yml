@@ -20,7 +20,6 @@ on:
         required: true
         type: choice
         options:
-          - anland
           - mutter
           - xwayland
           - kwin

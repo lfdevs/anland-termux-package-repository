@@ -22,7 +22,7 @@ mkdir -p "$output_directory"
     "$termux_repository_url" "$ref" "$termux_repository"
 
 case "$package" in
-    anland|xwayland|kwin|weston)
+    xwayland|kwin|weston)
         build_targets=("$build_package")
         ;;
     mutter)
